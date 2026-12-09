@@ -93,4 +93,11 @@ See [docs/cpu2-integration.md](docs/cpu2-integration.md) for the complete BK7258
 
 ## License
 
+## Complete Example: Tri-Core System Monitor (`examples/sysmon/`)
+
+See [`examples/sysmon/`](examples/sysmon/README.md) for a full end-to-end tri-core BK7258 system monitor demo built on `bk7258-pocketjs`, including:
+- TSX PocketJS dashboard (`ui/app.tsx`) with live CPU/heap/Wi-Fi telemetry & 2x camera preview overlay
+- Cortex-M33 CPU2 Rust staticlib (`rust-app/`) + CPU0/CPU1/CPU2 C IPC shims (`firmware/`)
+- Host simulator (`host-sim/`) and AVDK tri-core build scripts (`scripts/`)
+
 Licensed under the [MIT License](LICENSE).

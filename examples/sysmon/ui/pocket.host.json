@@ -1,0 +1,17 @@
+{
+  "format": "pocket-host/2",
+  "id": "bk7258-st7701sn",
+  "platform": "bk7258",
+  "form": "takeover",
+  "cadences": [10, 15, 30],
+  "display": {
+    "logicalViewports": [[480, 854]],
+    "presentations": ["native"],
+    "rasterDensity": 1,
+    "animation": "repaint"
+  },
+  "panel": {
+    "primary": [480, 854]
+  },
+  "capabilities": ["text.glyphs.baked"]
+}

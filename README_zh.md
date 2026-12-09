@@ -68,4 +68,11 @@ cargo build --release --no-default-features --features bk7258 --target thumbv8m.
 
 ## 开源协议
 
+## 完整实战示例：三核系统监控面板（`examples/sysmon/`）
+
+见 [`examples/sysmon/`](examples/sysmon/README.md)，包含基于 `bk7258-pocketjs` 的端到端三核系统监控 Demo：
+- PocketJS TSX 界面（`ui/app.tsx`），实时展示三核 CPU/内存/Wi-Fi 遥测与 2x 摄像头实时预览叠加
+- CPU2 Rust 静态库（`rust-app/`）与 CPU0/CPU1/CPU2 跨核 IPC 固件层（`firmware/`）
+- 主机模拟器（`host-sim/`）与 AVDK 三核一键构建脚本（`scripts/`）
+
 基于 [MIT License](LICENSE) 开源。

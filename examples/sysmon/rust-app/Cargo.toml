@@ -1,0 +1,17 @@
+[package]
+name = "bk7258-sysmon-cpu2"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "sysmon_cpu2_rs"
+crate-type = ["staticlib"]
+
+[dependencies]
+bk7258-pocketjs = { path = "../../..", default-features = false, features = ["bk7258"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+panic = "abort"
