@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  host-sim:
+    name: Host Simulator (test, clippy, fmt, example)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Run unit & host-sim tests
+        run: cargo test
+      - name: Run host_sim_demo example
+        run: cargo run --example host_sim_demo
+
+  bk7258-no-std:
+    name: BK7258 Cortex-M33 (#![no_std] check)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: thumbv8m.main-none-eabihf
+      - name: Check #![no_std] Cortex-M33 build
+        run: cargo check --no-default-features --features bk7258 --target thumbv8m.main-none-eabihf

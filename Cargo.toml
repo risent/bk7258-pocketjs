@@ -1,0 +1,27 @@
+[package]
+name = "bk7258-pocketjs"
+version = "0.1.0"
+edition = "2021"
+authors = ["risent"]
+description = "Reusable #![no_std] Rust runtime & BSP crate for running PocketJS (SolidJS + QuickJS-NG + software RGB565 rasterizer) on BK7258 CPU2 and host simulators."
+license = "MIT"
+readme = "README.md"
+repository = "https://github.com/risent/bk7258-pocketjs"
+keywords = ["bk7258", "pocketjs", "no-std", "embedded", "quickjs"]
+categories = ["embedded", "no-std", "gui"]
+
+[lib]
+name = "bk7258_pocketjs"
+crate-type = ["rlib"]
+
+[features]
+default = ["host-sim"]
+# Host simulator mode (std + in-memory RGB565 sink for `cargo test` and examples)
+host-sim = []
+# Bare-metal BK7258 CPU2 mode (#![no_std] + alloc + AVDK PSRAM/LCD/RTOS FFI)
+bk7258 = []
+# Marker feature for builds linking bundled QuickJS-NG + pocket-guest-quickjs
+bundle-quickjs = []
+
+[build-dependencies]
+cc = "1.2"
