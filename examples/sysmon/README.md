@@ -1,77 +1,50 @@
-# BK7258 PocketJS System Monitor（附加测试功能，不进正式固件）
+# BK7258 Tri-Core System Monitor (`examples/sysmon/`)
 
-> **Standalone Example**: This directory (`examples/sysmon/`) builds into an isolated AVDK project (`PROJECT=sysmon_pocketjs` / `media_transfer_sysmon_cpu2`) without modifying SDK sources.
-> **不修改**正式版固件（`device/v2-platform-bk7258/bk7258-app/`、`scripts/avdk-env-macos.sh`）与 Rust 产品静态库，
-> 不会进入任何正式版或 OTA 镜像。
+A complete end-to-end tri-core example built on [`bk7258-pocketjs`](../../README.md) (SolidJS + `#![no_std]` Rust software rasterizer + QuickJS-NG v0.14.0), rendering a live **480×854 RGB565** system telemetry dashboard with a **2× scaled live camera preview overlay** on a BK7258 **ST7701SN** display (no LVGL).
 
-使用 [PocketJS](https://github.com/pocket-nexus/pocketjs)（SolidJS + `#![no_std]` Rust 软件光栅器 + QuickJS-NG v0.14.0）
-在 BK7258 开发板的 **ST7701SN 480×854 RGB565** 显示屏上实时显示系统监控面板（无需 LVGL）。
-
-## 架构
+## Tri-Core Architecture
 
 ```
-CPU0 (AP / Wi-Fi / CLI)                   CPU1 (Media / LCD / PocketJS)
-┌─────────────────────────────┐           ┌──────────────────────────────────────┐
-│ sysmon_cpu0.c               │ media_ipc │ sysmon_cpu1.c                        │
-│ - media_app_lcd_pipeline_*  │ ──500ms─▶ │ - pocket_bk7258_hooks.c (PSRAM heap) │
-│ - SRAM / PSRAM / Tasks      │           │ - pocket_bk7258_package.c (.rodata)  │
-│ - Wi-Fi SSID / RSSI / IP    │           │ - pocket_bk7258_guest.c (QuickJS-NG  │
-│ - CLI: `sysmon`             │           │     + globalThis.__bk7258Sysmon)     │
-└─────────────────────────────┘           │ - pocket_bk7258_display.c            │
-                                          │     (2x 480x854 RGB565 -> ST7701SN)  │
-                                          │ - libpocket_archive.a (no_std Rust)  │
-                                          └──────────────────────────────────────┘
+CPU0 (AP / Wi-Fi / CLI)         CPU1 (Media / Camera)          CPU2 (Rust + PocketJS + LCD)
+┌───────────────────────────┐   ┌──────────────────────────┐   ┌──────────────────────────────────┐
+│ sysmon_cpu0_hook.c        │   │ sysmon_cpu1_cam_tap.c    │   │ rust-app/ (bk7258-pocketjs)      │
+│ - SRAM / PSRAM / Tasks    │   │ - 160x120 YUV422 tap     │   │ - PocketRuntime + QuickJS-NG     │
+│ - Wi-Fi SSID / RSSI / IP  │   │ - writes shared PSRAM    │   │ - 2x RGB565 camera overlay       │
+│ - writes SHM @ 0x606FF000 │──▶│   camera ring slot       │──▶│ - ST7701SN 480x854 double buffer │
+│ - CLI: `sysmon`           │   └──────────────────────────┘   └──────────────────────────────────┘
+└───────────────────────────┘
 ```
 
-## 显示内容
+## Directory Layout
 
-- **头部状态栏**：心跳指示灯、`DEV TEST` 标识、开发板名称、运行时间（`UP HH:MM:SS`）。
-- **内存监控（CPU0 SRAM / CPU1 SRAM / Shared PSRAM）**：使用率百分比、三段阈值色条（绿 `<70%` / 黄 `70–85%` / 红 `≥85%`）、已用/总量/剩余/历史最低水位（MIN）。
-- **内存趋势图（16 Samples）**：SRAM 与 PSRAM 滚动柱状趋势图。
-- **Wi-Fi 链路**：连接状态、信号强度等级 + RSSI（dBm）、SSID、信道、IPv4 地址、信号强度条。
-- **RTOS 与 PocketJS 运行指标**：CPU0/CPU1 任务数、IPC 序号、实时 FPS、单帧渲染耗时（ms）、QuickJS 堆占用、总帧数。
+- `ui/` — PocketJS SolidJS dashboard (`app.tsx`, `main.tsx`, `pocket.host.json`, `pocket.host.config.ts`)
+- `rust-app/` — CPU2 `#![no_std]` Rust staticlib (`libsysmon_cpu2_rs.a`) depending on the root `bk7258-pocketjs` crate
+- `firmware/` — Minimal cross-core C shims & tri-core partition/Kconfig overlays:
+  - `include/sysmon_ipc.h` — Shared PSRAM telemetry & camera frame ABI
+  - `src/sysmon_cpu0_hook.c` — CPU0 telemetry collector & CPU2 boot hook
+  - `src/sysmon_cpu1_cam_tap.c` — CPU1 camera frame tap into shared PSRAM
+  - `config/tricore/` — BK7258 tri-core partition table & `bk7258_cp2` Kconfig
+- `scripts/` — `build-tricore-media-transfer.sh` (stages into an isolated `$SDK/projects/media/media_transfer_sysmon_cpu2` build) and `pkb_to_header.py`
 
-## 目录结构
+## Usage
 
-- `ui/` — PocketJS SolidJS 源码（`app.tsx`, `main.tsx`, `pocket.host.json`, `pocket.host.config.ts`）
-- `firmware/` — BK7258 双核 C 适配层与独立 AVDK 工程配置（`app_main.c`, `include/`, `src/`, `config/`）
-- `host-sim/` — macOS 宿主模拟器与自测（复用同一套 QuickJS 桥接与 `sysmon.pkb`，渲染 480×854 RGB565 并输出 PNG 预览）
-- `scripts/build-bk7258.sh` — 一键编译独立双核测试固件（CPU0 + CPU1）
-- `scripts/build-tricore-media-transfer.sh` — 一键编译**三核模式**测试固件（CPU0/CPU1 保持原 V2 `media_transfer` 固件，CPU2 运行 PocketJS + ST7701SN）
-- `scripts/run-host-sim.sh` — 一键在 macOS 宿主运行渲染自测
+### 1. Host Simulation (no hardware required)
 
-## 用法
-
-### 1. macOS 宿主渲染自测（无需开发板）
+From the repository root:
 
 ```bash
-POCKETJS_DIR=/path/to/pocketjs QUICKJS_DIR=/path/to/quickjs-ng \
-  ./examples/sysmon/scripts/run-host-sim.sh
+cargo run --example host_sim_demo
+cargo test
 ```
 
-### 2. 编译三核测试固件（推荐：CPU0/CPU1 跑原 V2 固件，CPU2 跑 PocketJS 屏幕）
+### 2. Build Tri-Core Firmware for BK7258
 
 ```bash
-POCKETJS_DIR=/path/to/pocketjs QUICKJS_DIR=/path/to/quickjs-ng \
+SDK=/path/to/bk_avdk \
+POCKETJS_DIR=/path/to/pocketjs \
+QUICKJS_DIR=/path/to/quickjs-ng \
   ./examples/sysmon/scripts/build-tricore-media-transfer.sh --build --pack
 ```
 
-产物位于 `/tmp/avdk-media_transfer_sysmon_cpu2-board.bin`：
-- **CPU0**（384 KB SRAM `0x28000000`）：原 V2 固件（MQTT5/mTLS、BLE、语音、RTMP）+ 轻量 500 ms 共享 PSRAM（`0x606FF000`）指标发布与 `sysmon` CLI
-- **CPU1**（192 KB SRAM `0x28060000`）：原 `media_transfer` 媒体核（摄像头、H.264 编码），完全不改动
-- **CPU2**（64 KB SRAM `0x28090000` + 5 MiB PSRAM `0x60200000`）：PocketJS + QuickJS-NG + ST7701SN 480×854 RGB565 直驱
-
-### 3. 编译独立双核测试固件（仅测试 PocketJS 面板）
-
-```bash
-POCKETJS_DIR=/path/to/pocketjs QUICKJS_DIR=/path/to/quickjs-ng \
-  ./examples/sysmon/scripts/build-bk7258.sh --build --pack
-```
-
-### 4. 烧录到 BK7258 开发板
-
-```bash
-./scripts/bk7258-flash.sh --image /tmp/avdk-media_transfer_sysmon_cpu2-board.bin
-```
-
-串口命令行可执行 `sysmon` 查看当前 CPU0 采集快照与 CPU2 渲染帧率/状态。
+Output firmware image: `/tmp/avdk-media_transfer_sysmon_cpu2-board.bin`.
+Once booted, run `sysmon` on the UART console to inspect CPU0 telemetry snapshots and CPU2 render FPS/status.

@@ -153,30 +153,34 @@ python3 - "$MAIN_DIR/app_main.c" <<'PY'
 import sys
 p = sys.argv[1]
 s = open(p).read()
-assert "v2_rtmp_push_start();" in s, "unexpected app_main.c layout"
 s = '#include "sysmon_ipc.h"\n' + s
-s = s.replace(
-    "v2_rtmp_push_start();",
-    "v2_rtmp_push_start();\n\tsysmon_cpu0_tricore_start(); /* non-release CPU2 PocketJS hook */",
-    1,
-)
-s = s.replace(
-    "media_service_init();",
-    "#if CONFIG_SYS_CPU2\n\tsysmon_cpu2_start();\n#else\n\tmedia_service_init();\n#endif",
-    1,
-)
+if "v2_rtmp_push_start();" in s:
+    s = s.replace(
+        "v2_rtmp_push_start();",
+        "v2_rtmp_push_start();\n\tsysmon_cpu0_tricore_start(); /* CPU2 PocketJS hook */",
+        1,
+    )
+elif "user_app_main(" in s and "sysmon_cpu0_tricore_start();" not in s:
+    s = s.replace("media_app_init();", "media_app_init();\n\tsysmon_cpu0_tricore_start();", 1)
+if "media_service_init();" in s:
+    s = s.replace(
+        "media_service_init();",
+        "#if CONFIG_SYS_CPU2\n\tsysmon_cpu2_start();\n#else\n\tmedia_service_init();\n#endif",
+        1,
+    )
 open(p, "w").write(s)
 PY
 
-# Patch ONLY the staged copies of V2 modules to expose read-only telemetry & preview camera request
+# Optional telemetry hooks: only patched when the corresponding modules exist in the base AVDK project
 python3 - "$MAIN_DIR/src" <<'PY'
 import os, sys
 src_dir = sys.argv[1]
 
-# 1. v2_mqtt_tls.c: read-only MQTT5 stats getter
+# 1. v2_mqtt_tls.c: read-only MQTT5 stats getter (optional)
 p = os.path.join(src_dir, "v2_mqtt_tls.c")
-s = open(p).read()
-s += """
+if os.path.exists(p):
+    s = open(p).read()
+    s += """
 void sysmon_v2_mqtt_stats(uint8_t *connected, uint8_t *tls, uint8_t *inflight,
                           uint32_t *pub_sent, uint32_t *fail)
 {
@@ -187,18 +191,19 @@ void sysmon_v2_mqtt_stats(uint8_t *connected, uint8_t *tls, uint8_t *inflight,
     if (fail) *fail = (uint32_t)s_fail;
 }
 """
-open(p, "w").write(s)
+    open(p, "w").write(s)
 
-# 2. rtmp_push.c: keep camera awake when sysmon preview is enabled + read-only RTMP/cam stats
+# 2. rtmp_push.c: keep camera awake when sysmon preview is enabled + read-only RTMP/cam stats (optional)
 p = os.path.join(src_dir, "rtmp_push.c")
-s = open(p).read()
-assert "bool v2_pub_wants_picture(void)" in s, "unexpected rtmp_push.c"
-s = s.replace(
-    "bool v2_pub_wants_picture(void)\n{\n\treturn ",
-    "extern int sysmon_cam_preview_enabled(void);\nbool v2_pub_wants_picture(void)\n{\n\treturn sysmon_cam_preview_enabled() != 0 || ",
-    1,
-)
-s += """
+if os.path.exists(p):
+    s = open(p).read()
+    if "bool v2_pub_wants_picture(void)" in s:
+        s = s.replace(
+            "bool v2_pub_wants_picture(void)\n{\n\treturn ",
+            "extern int sysmon_cam_preview_enabled(void);\nbool v2_pub_wants_picture(void)\n{\n\treturn sysmon_cam_preview_enabled() != 0 || ",
+            1,
+        )
+    s += """
 void sysmon_v2_rtmp_stats(uint8_t *cam_up, int8_t *cam_state, uint8_t *connected,
                           uint32_t *sent_frames, uint32_t *sent_bytes,
                           uint32_t *lost_bytes, uint32_t *ring_used,
@@ -214,12 +219,13 @@ void sysmon_v2_rtmp_stats(uint8_t *cam_up, int8_t *cam_state, uint8_t *connected
     if (rec_active) *rec_active = v2_recorder_is_active() ? 1u : 0u;
 }
 """
-open(p, "w").write(s)
+    open(p, "w").write(s)
 
-# 3. v2_motion_worker.c: read-only edge motion stats getter
+# 3. v2_motion_worker.c: read-only edge motion stats getter (optional)
 p = os.path.join(src_dir, "v2_motion_worker.c")
-s = open(p).read()
-s += """
+if os.path.exists(p):
+    s = open(p).read()
+    s += """
 void sysmon_v2_motion_stats(uint8_t *active, uint32_t *episodes, uint32_t *frames)
 {
     if (s_mot != NULL) {
@@ -233,19 +239,20 @@ void sysmon_v2_motion_stats(uint8_t *active, uint32_t *episodes, uint32_t *frame
     }
 }
 """
-open(p, "w").write(s)
+    open(p, "w").write(s)
 
-# 4. v2_ble_prov.c: read-only BLE provisioning stats getter
+# 4. v2_ble_prov.c: read-only BLE provisioning stats getter (optional)
 p = os.path.join(src_dir, "v2_ble_prov.c")
-s = open(p).read()
-s += """
+if os.path.exists(p):
+    s = open(p).read()
+    s += """
 void sysmon_v2_ble_stats(uint8_t *adv, uint8_t *locked)
 {
     if (adv) *adv = s_adv_ok ? 1u : 0u;
     if (locked) *locked = s_prov_locked ? 1u : 0u;
 }
 """
-open(p, "w").write(s)
+    open(p, "w").write(s)
 PY
 
 # Patch ONLY the staged copy's main/CMakeLists.txt (adds CPU0 hook + CPU1 cam tap + CPU2 PocketJS)
@@ -259,11 +266,14 @@ s = s.replace(
     "set(incs .\n    include\n    generated\n    ${CMAKE_CURRENT_LIST_DIR}/../../../../components/display_service/include",
     1,
 )
-s = s.replace(
-    "src/v2_rust_hooks.c\n\t)",
-    "src/v2_rust_hooks.c\n\t\tsrc/sysmon_cpu0_hook.c\n\t)",
-    1,
-)
+if "src/v2_rust_hooks.c\n\t)" in s:
+    s = s.replace(
+        "src/v2_rust_hooks.c\n\t)",
+        "src/v2_rust_hooks.c\n\t\tsrc/sysmon_cpu0_hook.c\n\t)",
+        1,
+    )
+else:
+    s = s.replace("app_main.c", "app_main.c\n\tsrc/sysmon_cpu0_hook.c", 1)
 cpu2_block = """
 if (CONFIG_SYS_CPU1)
     list(APPEND srcs src/sysmon_cpu1_cam_tap.c)
